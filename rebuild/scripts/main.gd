@@ -3340,6 +3340,9 @@ func _finish_wave(won: bool) -> void:
 	_projectiles.clear()
 	if tutorial != null:
 		tutorial.cancel_all()  # wave_*Actor:gameOver — clear every tutorial screen
+	# LuaMainGame.gameOver -> finishDifficultyTracking, before current_wave advances.
+	if not endless_mode:
+		spawner.finish_tracking(GameState.current_wave)
 	# The banner must show the wave just played — current_wave increments below on a win.
 	hud.wave_num_override = GameState.current_wave
 	var awarded := 0

@@ -31,6 +31,10 @@ var weapon_locks := {"iron_fist": true, "chainsaw": true}
 
 var seen_smithy_tutorial := false
 
+# LuaMainGame difficulty history: wave number (as String) -> {"total": sum of per-play average front-line ratios, "count": plays}.
+# The original keeps these as wave_<n>_front_line_total / wave_<n>_front_line_count in UserData.
+var front_line_history := {}
+
 # the original's intro movie plays once, on the FIRST press of PLAY; set true on every video completion (replays included — idempotent).
 var has_seen_intro := false
 
@@ -59,6 +63,8 @@ func save() -> void:
 		"seen_smithy_tutorial": seen_smithy_tutorial,
 		# additive key, no version bump — old saves load fine and default false.
 		"has_seen_intro": has_seen_intro,
+		# additive key, no version bump — old saves load with an empty history (base difficulty 1x, as before).
+		"front_line_history": front_line_history,
 	}
 	var text := JSON.stringify(data)
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -104,6 +110,8 @@ func load_save() -> bool:
 		weapon_locks = wl
 	seen_smithy_tutorial = bool(parsed.get("seen_smithy_tutorial", false))
 	has_seen_intro = bool(parsed.get("has_seen_intro", false))
+	var flh: Variant = parsed.get("front_line_history", {})
+	front_line_history = flh if flh is Dictionary else {}
 	return true
 
 func clear_save() -> void:
@@ -223,3 +231,26 @@ func reset_run() -> void:
 	seen_smithy_tutorial = false
 	has_seen_intro = false
 	iron_cap_level = 1
+	front_line_history = {}
+
+func base_difficulty_factor(factor_lo: float, factor_hi: float, wave_curve: float) -> float:
+	## LuaMainGame.startDifficultyTracking: average the stored front line over waves 1..current_wave
+	## (a wave never played counts 0), then scale the wave's base delta-time factor by how far past
+	## the field's midpoint that average sits.
+	var wave := maxi(current_wave, 1)
+	var total := 0.0
+	for i in range(1, wave + 1):
+		var h: Variant = front_line_history.get(str(i))
+		if h is Dictionary:
+			total += float(h.get("total", 0.0)) / maxf(float(h.get("count", 1)), 1.0)
+	var average := total / float(wave)
+	var scalar := pow(maxf(0.0, average - 0.5) * 2.0, wave_curve)
+	return factor_lo + (factor_hi - factor_lo) * scalar
+
+func record_front_line(wave: int, average_ratio: float) -> void:
+	## LuaMainGame.finishDifficultyTracking: add this play's average front-line ratio to the wave's history.
+	var key := str(wave)
+	var h: Dictionary = front_line_history.get(key, {"total": 0.0, "count": 0})
+	h["total"] = float(h.get("total", 0.0)) + average_ratio
+	h["count"] = int(h.get("count", 0)) + 1
+	front_line_history[key] = h
