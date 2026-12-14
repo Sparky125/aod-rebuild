@@ -9,11 +9,18 @@ var main: Node2D
 var _events: Array = []
 var _fired := 0
 var _wave_time := 0.0
-var _factor_lo := 1.0
-var _factor_hi := 5.0
+const DIFFICULTY_DT_FACTOR_LO := 1.0  # maingame.lua difficulty_dt_factor_lo
+const DIFFICULTY_DT_FACTOR_HI := 5.0  # difficulty_dt_factor_hi
+const WAVE_DIFFICULTY_CURVE := 3.0  # wave_difficulty_curve (history-based base factor)
+
+var _factor_lo := DIFFICULTY_DT_FACTOR_LO  # per-wave base: rises with the stored front-line history
+var _factor_hi := DIFFICULTY_DT_FACTOR_HI
 var _dt_curve := 10.0
 var factor := 1.0
 var active := false
+# m_front_line_tracker: running sum/count of front-line ratios sampled at each spawn this play.
+var _tracker_total := 0.0
+var _tracker_count := 0
 
 func total_planned() -> int:
 	## enemy spawns planned for the current wave (wave-progress denominator)
@@ -23,6 +30,10 @@ func start(wave_data: Dictionary) -> void:
 	_events = []
 	_fired = 0
 	_wave_time = 0.0
+	_tracker_total = 0.0
+	_tracker_count = 0
+	# LuaMainGame.startDifficultyTracking
+	_factor_lo = GameState.base_difficulty_factor(DIFFICULTY_DT_FACTOR_LO, DIFFICULTY_DT_FACTOR_HI, WAVE_DIFFICULTY_CURVE)
 	factor = _factor_lo
 	active = false
 
@@ -67,3 +78,15 @@ func _adjust_difficulty() -> void:
 	var ratio: float = main.get_front_line_ratio()
 	var difficulty := pow(ratio, _dt_curve)
 	factor = _factor_lo + (_factor_hi - _factor_lo) * difficulty
+	_tracker_total += ratio
+	_tracker_count += 1
+
+func finish_tracking(wave: int) -> void:
+	## LuaMainGame.finishDifficultyTracking (called from gameOver, win or loss, before the wave advances).
+	## A play with no samples (endless, or a wave lost before its first spawn) records nothing; the
+	## original would divide by zero there.
+	if _tracker_count <= 0:
+		return
+	GameState.record_front_line(wave, _tracker_total / float(_tracker_count))
+	_tracker_total = 0.0
+	_tracker_count = 0
